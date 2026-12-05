@@ -292,7 +292,7 @@ else:
   expected_pwd = st.secrets.get("organizer_password", "ChangeMe_Organizer_2026")
   
   if admin_pwd and admin_pwd == expected_pwd:
-    with st.expander("📊 组织者看板：参与者对比次数、全量明细与分数导出", expanded=True):
+   with st.expander("📊 组织者看板：参与者对比次数、全量明细与分数导出", expanded=True):
     conn = sqlite3.connect(DB_FILE)
     df_ratings = pd.read_sql(
         "SELECT image_name, dimension, mu, sigma FROM ratings WHERE dimension"

@@ -1,0 +1,312 @@
+import os
+import random
+import sqlite3
+import pandas as pd
+import streamlit as st
+import trueskill
+
+# ----------------- 配置区域 -----------------
+# 你的 600 张街景图片所在的真实文件夹路径
+IMAGE_DIR = "image"
+
+DB_FILE = "street_view_comparison.db"
+DIMENSIONS = ["美观", "活力", "压抑", "破败", "安全"]
+# --------------------------------------------
+
+
+def init_db(image_list):
+  conn = sqlite3.connect(DB_FILE)
+  cursor = conn.cursor()
+
+  # 创建图片评分表 (每个维度独立保存 mu 和 sigma)
+  cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ratings (
+            image_name TEXT,
+            dimension TEXT,
+            mu REAL,
+            sigma REAL,
+            PRIMARY KEY (image_name, dimension)
+        )
+    """)
+
+  # 创建投票记录日志表
+  cursor.execute("""
+        CREATE TABLE IF NOT EXISTS votes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id TEXT,
+            dimension TEXT,
+            img_left TEXT,
+            img_right TEXT,
+            winner TEXT,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+  # 初始化图片得分 (如果尚未初始化)
+  for dim in DIMENSIONS:
+    for img in image_list:
+      cursor.execute(
+          """
+                INSERT OR IGNORE INTO ratings (image_name, dimension, mu, sigma)
+                VALUES (?, ?, ?, ?)
+            """,
+          (img, dim, trueskill.MU, trueskill.SIGMA),
+      )
+
+  conn.commit()
+  conn.close()
+
+
+def get_rating(image_name, dimension):
+  conn = sqlite3.connect(DB_FILE)
+  cursor = conn.cursor()
+  cursor.execute(
+      "SELECT mu, sigma FROM ratings WHERE image_name = ? AND dimension = ?",
+      (image_name, dimension),
+  )
+  row = cursor.fetchone()
+  conn.close()
+  if row:
+    return trueskill.Rating(mu=row[0], sigma=row[1])
+  return trueskill.Rating()
+
+
+def update_ratings(img_left, img_right, dimension, result):
+  """result: 'left', 'right', 或 'tie'"""
+  r_left = get_rating(img_left, dimension)
+  r_right = get_rating(img_right, dimension)
+
+  if result == "left":
+    new_left, new_right = trueskill.rate_1vs1(r_left, r_right)
+  elif result == "right":
+    # 右边赢了，把 r_right 放前面计算，返回的新评分也对应调换
+    new_right, new_left = trueskill.rate_1vs1(r_right, r_left)
+  else:  # tie
+    new_left, new_right = trueskill.rate_1vs1(r_left, r_right, draw=True)
+
+  conn = sqlite3.connect(DB_FILE)
+  cursor = conn.cursor()
+  cursor.execute(
+      """
+        UPDATE ratings SET mu = ?, sigma = ? WHERE image_name = ? AND dimension = ?
+    """,
+      (new_left.mu, new_left.sigma, img_left, dimension),
+  )
+  cursor.execute(
+      """
+        UPDATE ratings SET mu = ?, sigma = ? WHERE image_name = ? AND dimension = ?
+    """,
+      (new_right.mu, new_right.sigma, img_right, dimension),
+  )
+  conn.commit()
+  conn.close()
+
+
+def log_vote(user_id, dimension, img_left, img_right, winner):
+  conn = sqlite3.connect(DB_FILE)
+  cursor = conn.cursor()
+  cursor.execute(
+      """
+        INSERT INTO votes (user_id, dimension, img_left, img_right, winner)
+        VALUES (?, ?, ?, ?, ?)
+    """,
+      (user_id, dimension, img_left, img_right, winner),
+  )
+  conn.commit()
+  conn.close()
+
+
+# ----------------- Streamlit 前端界面 -----------------
+st.set_page_config(
+    page_title="街景主观感知对比系统", page_icon="🏙️", layout="wide"
+)
+
+# 侧边栏：标注员与任务进度设置
+st.sidebar.header("👤 标注员设置")
+user_id = st.sidebar.text_input("请输入您的标注员编号 / 姓名", value="Annotator_01")
+dimension = st.sidebar.selectbox("🎯 选择当前评价维度", DIMENSIONS)
+
+st.sidebar.markdown("---")
+st.sidebar.header("⚙️ 任务量控制")
+target_votes = st.sidebar.number_input(
+    "单人目标标注次数",
+    min_value=1,
+    max_value=1000,
+    value=225,
+    help="默认 225 次，40人每人投225次总计可达成 9000 次对比。",
+)
+
+# 跟踪每个用户的投票计数
+if "user_vote_counts" not in st.session_state:
+  st.session_state.user_vote_counts = {}
+
+user_key = f"{user_id}_{dimension}"
+current_user_votes = st.session_state.user_vote_counts.get(user_key, 0)
+
+st.sidebar.markdown("---")
+st.sidebar.info(
+    f"📊 **当前进度**：您已在【{dimension}】维度完成 **{current_user_votes}** /"
+    f" {target_votes} 次对比"
+)
+
+# 主页面标题与当前维度突出展示
+st.title("🏙️ 街景图片主观感知对比标注系统")
+st.markdown(
+    f"### 📌 当前评价维度：`{dimension}`"
+)  # 将维度名称清晰写在标题下方
+st.markdown(
+    "请根据上方指定的感知维度，仔细观察左右两张街景图片，选择更符合条件的一张。"
+)
+
+# 检查图片目录
+if not os.path.exists(IMAGE_DIR):
+  os.makedirs(IMAGE_DIR)
+
+valid_exts = (".jpg", ".jpeg", ".png", ".webp")
+image_files = [
+    f
+    for f in os.listdir(IMAGE_DIR)
+    if f.lower().endswith(valid_exts)
+    and os.path.isfile(os.path.join(IMAGE_DIR, f))
+]
+
+if len(image_files) < 2:
+  st.error(
+      f"⚠️ 检测到路径 `{IMAGE_DIR}` 中的图片少于 2 张。请检查代码顶部的"
+      " `IMAGE_DIR` 路径是否正确，或者文件夹中是否有街景图片！"
+  )
+else:
+  init_db(image_files)
+
+  # 初始化随机图片对
+  if (
+      "img_left" not in st.session_state
+      or "img_right" not in st.session_state
+      or st.session_state.get("current_dim") != dimension
+  ):
+    st.session_state.current_dim = dimension
+    st.session_state.img_left, st.session_state.img_right = random.sample(
+        image_files, 2
+    )
+
+
+  def load_next_pair():
+    st.session_state.img_left, st.session_state.img_right = random.sample(
+        image_files, 2
+    )
+
+
+  # 检查是否已达到目标次数
+  if current_user_votes >= target_votes:
+    st.success(
+        f"🎉 恭喜！您已成功完成【{dimension}】维度的全部 {target_votes}"
+        " 次对比标注任务！感谢您的贡献。"
+    )
+    if st.button("🔄 重置计数并继续标注"):
+      st.session_state.user_vote_counts[user_key] = 0
+      st.rerun()
+  else:
+    # 主页面双图布局
+    col1, col2 = st.columns(2)
+
+    with col1:
+      st.subheader("左侧图片 (Image A)")
+      img_path_left = os.path.join(IMAGE_DIR, st.session_state.img_left)
+      st.image(
+          img_path_left,
+          use_container_width=True,
+          caption=st.session_state.img_left,
+      )
+      if st.button(
+          "👈 左边更好", use_container_width=True, type="primary"
+      ):
+        update_ratings(
+            st.session_state.img_left,
+            st.session_state.img_right,
+            dimension,
+            "left",
+        )
+        log_vote(
+            user_id,
+            dimension,
+            st.session_state.img_left,
+            st.session_state.img_right,
+            st.session_state.img_left,
+        )
+        st.session_state.user_vote_counts[user_key] = (
+            st.session_state.user_vote_counts.get(user_key, 0) + 1
+        )
+        load_next_pair()
+        st.rerun()
+
+    with col2:
+      st.subheader("右侧图片 (Image B)")
+      img_path_right = os.path.join(IMAGE_DIR, st.session_state.img_right)
+      st.image(
+          img_path_right,
+          use_container_width=True,
+          caption=st.session_state.img_right,
+      )
+      if st.button("👉 右边更好", use_container_width=True, type="primary"):
+        update_ratings(
+            st.session_state.img_left,
+            st.session_state.img_right,
+            dimension,
+            "right",
+        )
+        log_vote(
+            user_id,
+            dimension,
+            st.session_state.img_left,
+            st.session_state.img_right,
+            st.session_state.img_right,
+        )
+        st.session_state.user_vote_counts[user_key] = (
+            st.session_state.user_vote_counts.get(user_key, 0) + 1
+        )
+        load_next_pair()
+        st.rerun()
+
+    # 平局按钮（已移除跳过按钮）
+    st.markdown("---")
+    if st.button("🤝 差不多 / 难分高下 (平局)", use_container_width=True):
+      update_ratings(
+          st.session_state.img_left, st.session_state.img_right, dimension, "tie"
+      )
+      log_vote(
+          user_id,
+          dimension,
+          st.session_state.img_left,
+          st.session_state.img_right,
+          "tie",
+      )
+      st.session_state.user_vote_counts[user_key] = (
+          st.session_state.user_vote_counts.get(user_key, 0) + 1
+      )
+      load_next_pair()
+      st.rerun()
+
+  # 管理员看板与导出
+  st.markdown("---")
+  with st.expander("📊 查看当前 TrueSkill 得分排行榜与数据导出"):
+    conn = sqlite3.connect(DB_FILE)
+    df = pd.read_sql(
+        "SELECT image_name, dimension, mu, sigma FROM ratings WHERE dimension ="
+        " ?",
+        conn,
+        params=(dimension,),
+    )
+    conn.close()
+
+    if not df.empty:
+      df["score"] = df["mu"] - 3 * df["sigma"]
+      df = df.sort_values(by="score", ascending=False).reset_index(drop=True)
+      st.dataframe(df, use_container_width=True)
+
+      csv = df.to_csv(index=False).encode("utf-8")
+      st.download_button(
+          label=f"📥 下载【{dimension}】维度得分 CSV",
+          data=csv,
+          file_name=f"trueskill_scores_{dimension}.csv",
+          mime="text/csv",
+      )

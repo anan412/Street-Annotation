@@ -7,7 +7,7 @@ import trueskill
 
 # ----------------- 配置区域 -----------------
 # 你的 600 张街景图片所在的真实文件夹路径
-IMAGE_DIR = "image"
+IMAGE_DIR = "."
 
 DB_FILE = "street_view_comparison.db"
 DIMENSIONS = ["美观", "活力", "压抑", "破败", "安全"]

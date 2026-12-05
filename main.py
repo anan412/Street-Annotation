@@ -286,7 +286,13 @@ else:
 
   # 组织者看板与导出
   st.markdown("---")
-  with st.expander("📊 组织者看板：参与者对比次数、全量明细与分数导出"):
+  admin_pwd = st.sidebar.text_input("🔐 组织者入口（参与者请留空）", type="password")
+  
+  # 优先读取 Streamlit Secrets 中的密码；若未配置则使用备用默认密码（建议正式上线前务必配置 Secrets）
+  expected_pwd = st.secrets.get("organizer_password", "ChangeMe_Organizer_2026")
+  
+  if admin_pwd and admin_pwd == expected_pwd:
+    with st.expander("📊 组织者看板：参与者对比次数、全量明细与分数导出", expanded=True):
     conn = sqlite3.connect(DB_FILE)
     df_ratings = pd.read_sql(
         "SELECT image_name, dimension, mu, sigma FROM ratings WHERE dimension"

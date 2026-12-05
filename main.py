@@ -132,8 +132,8 @@ target_votes = st.sidebar.number_input(
     "单人目标标注次数",
     min_value=1,
     max_value=5000,
-    value=225,
-    help="默认 225 次，40 人每人投 225 次总计可达成 9,000 次对比。",
+    value=2000,
+    help="需完成的对比次数。",
 )
 
 # 跟踪每个用户的会话投票计数

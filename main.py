@@ -265,26 +265,7 @@ else:
         load_next_pair()
         st.rerun()
 
-    # 平局按钮
-    st.markdown("---")
-    if st.button("🤝 差不多 / 难分高下 (平局)", use_container_width=True):
-      update_ratings(
-          st.session_state.img_left, st.session_state.img_right, dimension, "tie"
-      )
-      log_vote(
-          user_id,
-          dimension,
-          st.session_state.img_left,
-          st.session_state.img_right,
-          "tie",
-      )
-      st.session_state.user_vote_counts[user_key] = (
-          st.session_state.user_vote_counts.get(user_key, 0) + 1
-      )
-      load_next_pair()
-      st.rerun()
-
-  # 组织者看板与导出
+    # 组织者看板与导出
   st.markdown("---")
   admin_pwd = st.sidebar.text_input("🔐 组织者入口（参与者请留空）", type="password")
   

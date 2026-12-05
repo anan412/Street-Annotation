@@ -6,11 +6,12 @@ import streamlit as st
 import trueskill
 
 # ----------------- 配置区域 -----------------
-# 你的 600 张街景图片所在的真实文件夹路径
+# 云端部署时将 600 张图片放在仓库的 images/ 文件夹下，保持 "images" 即可；
+# 若图片直接放在代码同级目录，可改为 "."
 IMAGE_DIR = "."
 
 DB_FILE = "street_view_comparison.db"
-DIMENSIONS = ["美观", "活力", "压抑", "破败", "安全"]
+DIMENSIONS = ["美观", "活力", "开敞", "破败", "安全"]
 # --------------------------------------------
 
 
@@ -79,7 +80,6 @@ def update_ratings(img_left, img_right, dimension, result):
   if result == "left":
     new_left, new_right = trueskill.rate_1vs1(r_left, r_right)
   elif result == "right":
-    # 右边赢了，把 r_right 放前面计算，返回的新评分也对应调换
     new_right, new_left = trueskill.rate_1vs1(r_right, r_left)
   else:  # tie
     new_left, new_right = trueskill.rate_1vs1(r_left, r_right, draw=True)
@@ -131,12 +131,12 @@ st.sidebar.header("⚙️ 任务量控制")
 target_votes = st.sidebar.number_input(
     "单人目标标注次数",
     min_value=1,
-    max_value=1000,
+    max_value=5000,
     value=225,
-    help="默认 225 次，40人每人投225次总计可达成 9000 次对比。",
+    help="默认 225 次，40 人每人投 225 次总计可达成 9,000 次对比。",
 )
 
-# 跟踪每个用户的投票计数
+# 跟踪每个用户的会话投票计数
 if "user_vote_counts" not in st.session_state:
   st.session_state.user_vote_counts = {}
 
@@ -151,9 +151,7 @@ st.sidebar.info(
 
 # 主页面标题与当前维度突出展示
 st.title("🏙️ 街景图片主观感知对比标注系统")
-st.markdown(
-    f"### 📌 当前评价维度：`{dimension}`"
-)  # 将维度名称清晰写在标题下方
+st.markdown(f"### 📌 当前评价维度：`{dimension}`")
 st.markdown(
     "请根据上方指定的感知维度，仔细观察左右两张街景图片，选择更符合条件的一张。"
 )
@@ -267,7 +265,7 @@ else:
         load_next_pair()
         st.rerun()
 
-    # 平局按钮（已移除跳过按钮）
+    # 平局按钮
     st.markdown("---")
     if st.button("🤝 差不多 / 难分高下 (平局)", use_container_width=True):
       update_ratings(
@@ -286,27 +284,81 @@ else:
       load_next_pair()
       st.rerun()
 
-  # 管理员看板与导出
+  # 组织者看板与导出
   st.markdown("---")
-  with st.expander("📊 查看当前 TrueSkill 得分排行榜与数据导出"):
+  with st.expander("📊 组织者看板：参与者对比次数、全量明细与分数导出"):
     conn = sqlite3.connect(DB_FILE)
-    df = pd.read_sql(
-        "SELECT image_name, dimension, mu, sigma FROM ratings WHERE dimension ="
-        " ?",
+    df_ratings = pd.read_sql(
+        "SELECT image_name, dimension, mu, sigma FROM ratings WHERE dimension"
+        " = ?",
         conn,
         params=(dimension,),
     )
+    df_all_ratings = pd.read_sql(
+        "SELECT image_name, dimension, mu, sigma FROM ratings",
+        conn,
+    )
+    df_votes = pd.read_sql(
+        "SELECT id, user_id, dimension, img_left, img_right, winner,"
+        " timestamp FROM votes ORDER BY id DESC",
+        conn,
+    )
     conn.close()
 
-    if not df.empty:
-      df["score"] = df["mu"] - 3 * df["sigma"]
-      df = df.sort_values(by="score", ascending=False).reset_index(drop=True)
-      st.dataframe(df, use_container_width=True)
+    st.subheader("1. 参与者对比次数统计")
+    if not df_votes.empty:
+      st.metric("系统累计总对比次数", len(df_votes))
+      user_stats = (
+          df_votes.groupby(["user_id", "dimension"])
+          .size()
+          .reset_index(name="对比次数")
+          .sort_values(by="对比次数", ascending=False)
+      )
+      st.dataframe(user_stats, use_container_width=True)
 
-      csv = df.to_csv(index=False).encode("utf-8")
+      user_total = (
+          df_votes.groupby("user_id")
+          .size()
+          .reset_index(name="累计总对比次数")
+          .sort_values(by="累计总对比次数", ascending=False)
+      )
+      st.caption("各参与者跨维度累计对比次数：")
+      st.dataframe(user_total, use_container_width=True)
+    else:
+      st.info("暂无投票记录。")
+
+    st.subheader(f"2. 【{dimension}】维度图片分数排行")
+    if not df_ratings.empty:
+      df_ratings["score"] = df_ratings["mu"] - 3 * df_ratings["sigma"]
+      df_ratings = df_ratings.sort_values(
+          by="score", ascending=False
+      ).reset_index(drop=True)
+      st.dataframe(df_ratings, use_container_width=True)
+
       st.download_button(
           label=f"📥 下载【{dimension}】维度得分 CSV",
-          data=csv,
+          data=df_ratings.to_csv(index=False).encode("utf-8-sig"),
           file_name=f"trueskill_scores_{dimension}.csv",
           mime="text/csv",
+      )
+
+    if not df_all_ratings.empty:
+      df_all_ratings["score"] = (
+          df_all_ratings["mu"] - 3 * df_all_ratings["sigma"]
+      )
+      st.download_button(
+          label="📥 下载全部 5 个维度得分汇总 CSV",
+          data=df_all_ratings.to_csv(index=False).encode("utf-8-sig"),
+          file_name="trueskill_scores_all_dimensions.csv",
+          mime="text/csv",
+          key="download_all_scores",
+      )
+
+    if not df_votes.empty:
+      st.download_button(
+          label="📥 下载全部参与者投票明细 CSV (votes)",
+          data=df_votes.to_csv(index=False).encode("utf-8-sig"),
+          file_name="all_votes_log.csv",
+          mime="text/csv",
+          key="download_all_votes",
       )

@@ -284,8 +284,8 @@ else:
         )
         load_next_pair()
         st.rerun()
-
-    # 组织者看板与导出
+# ----------------- 组织者看板（仅密码验证通过后可见） -----------------
+   
   st.markdown("---")
   admin_pwd = st.sidebar.text_input("🔐 组织者入口（参与者请留空）", type="password")
   
@@ -369,3 +369,30 @@ else:
           mime="text/csv",
           key="download_all_votes",
       )
+# 3. 清除数据并重新开始统计
+      st.markdown("---")
+      st.subheader("3. 重置全部对比数据")
+      st.caption(
+          "将清空所有参与者的投票记录与 TrueSkill 得分，并恢复所有图片初始评分。"
+      )
+      confirm_reset = st.checkbox(
+          "我已备份所需数据，确认清除全部对比记录与分数",
+          key="confirm_reset_checkbox",
+      )
+      if st.button(
+          "🗑️ 清除全部管理者数据并重新开始统计",
+          type="secondary",
+          disabled=not confirm_reset,
+      ):
+        reset_all_data(image_files)
+        st.session_state.user_vote_counts = {}
+        st.session_state.img_left, st.session_state.img_right = random.sample(
+            image_files, 2
+        )
+        st.session_state.confirm_reset_checkbox = False
+        st.success(
+            "已清除全部历史投票与评分数据，系统已恢复初始状态并重新开始统计。"
+        )
+        st.rerun()
+  elif admin_pwd:
+    st.sidebar.error("组织者密码不正确")

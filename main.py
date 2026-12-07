@@ -369,15 +369,20 @@ else:
           mime="text/csv",
           key="download_all_votes",
       )
-# 3. 清除数据并重新开始统计
+# 3. 重置数据并重新开始统计
       st.markdown("---")
       st.subheader("3. 重置全部对比数据")
       st.caption(
           "将清空所有参与者的投票记录与 TrueSkill 得分，并恢复所有图片初始评分。"
       )
+      
+      if "reset_nonce" not in st.session_state:
+        st.session_state.reset_nonce = 0
+        
+     checkbox_key = f"confirm_reset_checkbox_{st.session_state.reset_nonce}"
       confirm_reset = st.checkbox(
           "我已备份所需数据，确认清除全部对比记录与分数",
-          key="confirm_reset_checkbox",
+          key=checkbox_key,
       )
       if st.button(
           "🗑️ 清除全部管理者数据并重新开始统计",
@@ -389,10 +394,10 @@ else:
         st.session_state.img_left, st.session_state.img_right = random.sample(
             image_files, 2
         )
-        st.session_state.confirm_reset_checkbox = False
+        st.session_state.reset_nonce += 1
         st.success(
             "已清除全部历史投票与评分数据，系统已恢复初始状态并重新开始统计。"
         )
-        st.rerun()
+        st.rerun()        
   elif admin_pwd:
     st.sidebar.error("组织者密码不正确")

@@ -8,7 +8,7 @@ import trueskill
 # ----------------- 配置区域 -----------------
 # 云端部署时将 600 张图片放在仓库的 images/ 文件夹下，保持 "images" 即可；
 # 若图片直接放在代码同级目录，可改为 "."
-IMAGE_DIR = "images"
+IMAGE_DIR = "image"
 
 DB_FILE = "street_view_comparison.db"
 DIMENSIONS = ["美观", "活力", "开敞", "破败", "安全"]

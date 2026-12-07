@@ -379,7 +379,7 @@ else:
       if "reset_nonce" not in st.session_state:
         st.session_state.reset_nonce = 0
         
-     checkbox_key = f"confirm_reset_checkbox_{st.session_state.reset_nonce}"
+      checkbox_key = f"confirm_reset_checkbox_{st.session_state.reset_nonce}"
       confirm_reset = st.checkbox(
           "我已备份所需数据，确认清除全部对比记录与分数",
           key=checkbox_key,

@@ -14,6 +14,26 @@ DB_FILE = "street_view_comparison.db"
 DIMENSIONS = ["美观", "活力", "开敞", "破败", "安全"]
 # --------------------------------------------
 
+def reset_all_data(image_list):
+  """清空原有评分与投票记录，并按当前图片列表重新初始化得分"""
+  conn = sqlite3.connect(DB_FILE)
+  cursor = conn.cursor()
+
+  cursor.execute("DELETE FROM votes")
+  cursor.execute("DELETE FROM ratings")
+
+  for dim in DIMENSIONS:
+    for img in image_list:
+      cursor.execute(
+          """
+                INSERT INTO ratings (image_name, dimension, mu, sigma)
+                VALUES (?, ?, ?, ?)
+            """,
+          (img, dim, trueskill.MU, trueskill.SIGMA),
+      )
+
+  conn.commit()
+  conn.close()
 
 def init_db(image_list):
   conn = sqlite3.connect(DB_FILE)

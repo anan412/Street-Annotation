@@ -11,7 +11,7 @@ import trueskill
 IMAGE_DIR = "image"
 
 DB_FILE = "street_view_comparison.db"
-DIMENSIONS = ["美观", "活力", "开敞", "破败", "安全"]
+DIMENSIONS = ["美观", "活力", "开敞", "破败", "安全", "步行友好"]
 # --------------------------------------------
 
 def reset_all_data(image_list):

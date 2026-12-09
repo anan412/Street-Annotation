@@ -152,7 +152,7 @@ target_votes = st.sidebar.number_input(
     "单人目标标注次数",
     min_value=1,
     max_value=5000,
-    value=2000,
+    value=1500,
     help="需完成的对比次数。",
 )
 

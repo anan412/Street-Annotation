@@ -354,7 +354,7 @@ else:
           df_all_ratings["mu"] - 3 * df_all_ratings["sigma"]
       )
       st.download_button(
-          label="📥 下载全部 5 个维度得分汇总 CSV",
+          label="📥 下载全部 6 个维度得分汇总 CSV",
           data=df_all_ratings.to_csv(index=False).encode("utf-8-sig"),
           file_name="trueskill_scores_all_dimensions.csv",
           mime="text/csv",
